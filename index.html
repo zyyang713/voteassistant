@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>開票機器人</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            box-sizing: border-box;
+        }
+        .fade-in {
+            animation: fadeIn 0.5s ease-in;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .winner-glow {
+            animation: glow 2s ease-in-out infinite alternate;
+        }
+        @keyframes glow {
+            from { box-shadow: 0 0 20px rgba(34, 197, 94, 0.5); }
+            to { box-shadow: 0 0 30px rgba(34, 197, 94, 0.8); }
+        }
+        .alternate-glow {
+            animation: alternateGlow 2s ease-in-out infinite alternate;
+        }
+        @keyframes alternateGlow {
+            from { box-shadow: 0 0 15px rgba(249, 115, 22, 0.4); }
+            to { box-shadow: 0 0 25px rgba(249, 115, 22, 0.6); }
+        }
+    </style>
+</head>
+<body class="min-h-full bg-gradient-to-br from-blue-50 to-indigo-100 font-sans">
+    <div class="container mx-auto px-4 py-8 max-w-4xl">
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-indigo-800 mb-2">🗳️ 開票機器人</h1>
+            <p class="text-gray-600">簡單、快速、準確的選舉開票系統</p>
+        </header>
+
+        <!-- 設定階段 -->
+        <div id="setupPhase" class="bg-white rounded-xl shadow-lg p-8 mb-6">
+            <h2 class="text-2xl font-semibold text-gray-800 mb-6">選舉設定</h2>
+            
+            <div class="mb-6">
+                <label for="electionName" class="block text-sm font-medium text-gray-700 mb-2">選舉名稱</label>
+                <input type="text" id="electionName" placeholder="例如：113年度學生會會長選舉" value="學生會選舉"
+                       class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-lg">
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <div>
+                    <label for="winnerCount" class="block text-sm font-medium text-gray-700 mb-2">當選人數</label>
+                    <input type="number" id="winnerCount" min="1" value="3" 
+                           class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-lg">
+                </div>
+                <div>
+                    <label for="alternateCount" class="block text-sm font-medium text-gray-700 mb-2">候補人數</label>
+                    <input type="number" id="alternateCount" min="0" value="2" 
+                           class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 text-lg">
+                </div>
+            </div>
+
+            <div class="mb-6">
+                <label class="block text-sm font-medium text-gray-700 mb-3">新增候選人</label>
+                
+                <!-- 手動輸入 -->
+                <div class="mb-4">
+                    <label for="candidateInput" class="block text-xs text-gray-600 mb-2">手動輸入姓名</label>
+                    <div class="flex gap-3">
+                        <input type="text" id="candidateInput" placeholder="輸入候選人姓名" 
+                               class="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                        <button onclick="addCandidate()" 
+                                class="px-6 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors font-medium">
+                            新增
+                        </button>
+                    </div>
+                </div>
+
+                <!-- CSV 上傳 -->
+                <div class="border-t pt-4">
+                    <label for="csvFile" class="block text-xs text-gray-600 mb-2">或上傳 CSV 檔案批量匯入</label>
+                    <div class="flex gap-3 items-center">
+                        <input type="file" id="csvFile" accept=".csv" 
+                               class="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
+                        <button onclick="uploadCSV()" 
+                                class="px-6 py-3 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 transition-colors">
+                            匯入
+                        </button>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-2">
+                        CSV 格式：每行一個候選人姓名，或第一欄為姓名（會自動忽略標題行）
+                    </p>
+                </div>
+            </div>
+
+            <div id="candidateList" class="mb-6">
+                <h3 class="text-lg font-medium text-gray-700 mb-3">候選人名單</h3>
+                <div id="candidates" class="space-y-2"></div>
+            </div>
+
+            <button onclick="startVoting()" id="startBtn" disabled
+                    class="w-full py-4 bg-green-600 text-white rounded-lg font-semibold text-lg hover:bg-green-700 transition-colors disabled:bg-gray-300 disabled:cursor-not-allowed">
+                開始開票
+            </button>
+        </div>
+
+        <!-- 開票階段 -->
+        <div id="votingPhase" class="hidden bg-white rounded-xl shadow-lg p-8 mb-6">
+            <div class="flex justify-between items-center mb-6">
+                <div>
+                    <h2 class="text-2xl font-semibold text-gray-800" id="votingElectionName"></h2>
+                    <p class="text-sm text-gray-600 mt-1" id="votingTitle">開票進行中</p>
+                </div>
+                <div class="text-right">
+                    <div class="text-sm text-gray-600">總票數</div>
+                    <div id="totalVotes" class="text-2xl font-bold text-indigo-600">0</div>
+                </div>
+            </div>
+            
+            <div id="votingCandidates" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mb-8"></div>
+            
+            <button onclick="finishVoting()" 
+                    class="w-full py-4 bg-red-600 text-white rounded-lg font-semibold text-lg hover:bg-red-700 transition-colors">
+                開票完成
+            </button>
+        </div>
+
+        <!-- 結果階段 -->
+        <div id="resultPhase" class="hidden">
+            <div class="bg-white rounded-xl shadow-lg p-8 mb-6">
+                <div class="mb-6">
+                    <h2 class="text-2xl font-semibold text-gray-800" id="resultElectionName"></h2>
+                    <p class="text-sm text-gray-600 mt-1" id="resultTitle">開票結果</p>
+                </div>
+                
+                <div class="mb-8">
+                    <h3 class="text-xl font-semibold text-green-700 mb-4">🎉 當選名單</h3>
+                    <div id="winners" class="space-y-3"></div>
+                </div>
+
+                <div class="mb-8" id="alternatesSection">
+                    <h3 class="text-xl font-semibold text-orange-700 mb-4">🔄 候補名單</h3>
+                    <div id="alternates" class="space-y-3"></div>
+                </div>
+
+                <div class="mb-8">
+                    <h3 class="text-xl font-semibold text-gray-700 mb-4">📊 完整排行榜</h3>
+                    <div id="ranking" class="space-y-2"></div>
+                </div>
+
+                <button onclick="resetElection()" 
+                        class="w-full py-4 bg-indigo-600 text-white rounded-lg font-semibold text-lg hover:bg-indigo-700 transition-colors">
+                    重新開始選舉
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let candidates = [];
+        let votes = {};
+        let winnerCount = 3;
+        let alternateCount = 2;
+        let electionName = '學生會選舉';
+
+        function addCandidate() {
+            const input = document.getElementById('candidateInput');
+            const name = input.value.trim();
+            
+            if (name && !candidates.includes(name)) {
+                candidates.push(name);
+                votes[name] = 0;
+                input.value = '';
+                updateCandidateList();
+                updateStartButton();
+            }
+        }
+
+        function uploadCSV() {
+            const fileInput = document.getElementById('csvFile');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                showMessage('請選擇 CSV 檔案', 'error');
+                return;
+            }
+            
+            if (!file.name.toLowerCase().endsWith('.csv')) {
+                showMessage('請選擇 CSV 格式的檔案', 'error');
+                return;
+            }
+            
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const csv = e.target.result;
+                    const lines = csv.split('\n').map(line => line.trim()).filter(line => line);
+                    
+                    let addedCount = 0;
+                    let skippedCount = 0;
+                    
+                    lines.forEach((line, index) => {
+                        // 分割 CSV 行，處理可能的逗號分隔
+                        const columns = line.split(',').map(col => col.trim().replace(/^["']|["']$/g, ''));
+                        const name = columns[0]; // 取第一欄作為候選人姓名
+                        
+                        // 跳過空白行或可能的標題行
+                        if (!name || (index === 0 && (name.toLowerCase().includes('name') || name.includes('姓名') || name.includes('候選人')))) {
+                            return;
+                        }
+                        
+                        // 檢查是否已存在
+                        if (!candidates.includes(name)) {
+                            candidates.push(name);
+                            votes[name] = 0;
+                            addedCount++;
+                        } else {
+                            skippedCount++;
+                        }
+                    });
+                    
+                    updateCandidateList();
+                    updateStartButton();
+                    
+                    let message = `成功匯入 ${addedCount} 位候選人`;
+                    if (skippedCount > 0) {
+                        message += `，跳過 ${skippedCount} 位重複候選人`;
+                    }
+                    showMessage(message, 'success');
+                    
+                    // 清空檔案選擇
+                    fileInput.value = '';
+                    
+                } catch (error) {
+                    showMessage('CSV 檔案格式錯誤，請檢查檔案內容', 'error');
+                }
+            };
+            
+            reader.readAsText(file, 'UTF-8');
+        }
+
+        function showMessage(text, type) {
+            // 移除現有的訊息
+            const existingMessage = document.getElementById('uploadMessage');
+            if (existingMessage) {
+                existingMessage.remove();
+            }
+            
+            // 建立新訊息
+            const message = document.createElement('div');
+            message.id = 'uploadMessage';
+            message.className = `mt-3 p-3 rounded-lg text-sm font-medium ${
+                type === 'success' ? 'bg-green-100 text-green-800 border border-green-200' : 
+                'bg-red-100 text-red-800 border border-red-200'
+            }`;
+            message.textContent = text;
+            
+            // 插入到 CSV 上傳區域後面
+            const csvSection = document.querySelector('.border-t.pt-4');
+            csvSection.appendChild(message);
+            
+            // 3秒後自動移除
+            setTimeout(() => {
+                if (message.parentNode) {
+                    message.remove();
+                }
+            }, 3000);
+        }
+
+        function removeCandidate(name) {
+            candidates = candidates.filter(c => c !== name);
+            delete votes[name];
+            updateCandidateList();
+            updateStartButton();
+        }
+
+        function updateCandidateList() {
+            const container = document.getElementById('candidates');
+            container.innerHTML = '';
+            
+            candidates.forEach(name => {
+                const div = document.createElement('div');
+                div.className = 'flex justify-between items-center bg-gray-50 px-4 py-3 rounded-lg';
+                div.innerHTML = `
+                    <span class="font-medium">${name}</span>
+                    <button onclick="removeCandidate('${name}')" 
+                            class="text-red-600 hover:text-red-800 font-medium">移除</button>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        function updateStartButton() {
+            const btn = document.getElementById('startBtn');
+            btn.disabled = candidates.length < 2;
+        }
+
+        function startVoting() {
+            winnerCount = parseInt(document.getElementById('winnerCount').value);
+            alternateCount = parseInt(document.getElementById('alternateCount').value);
+            electionName = document.getElementById('electionName').value.trim() || '選舉';
+            
+            // 更新開票頁面標題
+            document.getElementById('votingElectionName').textContent = electionName;
+            
+            document.getElementById('setupPhase').classList.add('hidden');
+            document.getElementById('votingPhase').classList.remove('hidden');
+            document.getElementById('votingPhase').classList.add('fade-in');
+            
+            const container = document.getElementById('votingCandidates');
+            container.innerHTML = '';
+            
+            candidates.forEach(name => {
+                const div = document.createElement('div');
+                div.className = 'bg-gray-50 rounded-lg p-6 text-center';
+                div.innerHTML = `
+                    <h3 class="text-lg font-semibold mb-3">${name}</h3>
+                    <div class="text-3xl font-bold text-indigo-600 mb-4" id="votes-${name}">0</div>
+                    <button onclick="addVote('${name}')" 
+                            class="w-full py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 transition-colors">
+                        +1 票
+                    </button>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        function addVote(candidateName) {
+            votes[candidateName]++;
+            document.getElementById(`votes-${candidateName}`).textContent = votes[candidateName];
+            updateTotalVotes();
+        }
+
+        function updateTotalVotes() {
+            const total = Object.values(votes).reduce((sum, count) => sum + count, 0);
+            document.getElementById('totalVotes').textContent = total;
+        }
+
+        function finishVoting() {
+            // 更新結果頁面標題
+            document.getElementById('resultElectionName').textContent = electionName;
+            
+            document.getElementById('votingPhase').classList.add('hidden');
+            document.getElementById('resultPhase').classList.remove('hidden');
+            document.getElementById('resultPhase').classList.add('fade-in');
+            
+            showResults();
+        }
+
+        function showResults() {
+            // 排序候選人
+            const sortedCandidates = candidates.sort((a, b) => votes[b] - votes[a]);
+            
+            // 顯示當選者
+            const winnersContainer = document.getElementById('winners');
+            winnersContainer.innerHTML = '';
+            
+            for (let i = 0; i < Math.min(winnerCount, sortedCandidates.length); i++) {
+                const name = sortedCandidates[i];
+                const div = document.createElement('div');
+                div.className = 'bg-green-100 border-2 border-green-300 rounded-lg p-4 winner-glow';
+                div.innerHTML = `
+                    <div class="flex justify-between items-center">
+                        <span class="text-lg font-semibold text-green-800">第 ${i + 1} 名：${name}</span>
+                        <span class="text-xl font-bold text-green-700">${votes[name]} 票</span>
+                    </div>
+                `;
+                winnersContainer.appendChild(div);
+            }
+            
+            // 顯示候補者
+            const alternatesContainer = document.getElementById('alternates');
+            const alternatesSection = document.getElementById('alternatesSection');
+            alternatesContainer.innerHTML = '';
+            
+            if (alternateCount > 0 && sortedCandidates.length > winnerCount) {
+                alternatesSection.classList.remove('hidden');
+                
+                for (let i = winnerCount; i < Math.min(winnerCount + alternateCount, sortedCandidates.length); i++) {
+                    const name = sortedCandidates[i];
+                    const div = document.createElement('div');
+                    div.className = 'bg-orange-100 border-2 border-orange-300 rounded-lg p-4 alternate-glow';
+                    div.innerHTML = `
+                        <div class="flex justify-between items-center">
+                            <span class="text-lg font-semibold text-orange-800">候補第 ${i - winnerCount + 1} 名：${name}</span>
+                            <span class="text-xl font-bold text-orange-700">${votes[name]} 票</span>
+                        </div>
+                    `;
+                    alternatesContainer.appendChild(div);
+                }
+            } else {
+                alternatesSection.classList.add('hidden');
+            }
+            
+            // 顯示完整排行榜
+            const rankingContainer = document.getElementById('ranking');
+            rankingContainer.innerHTML = '';
+            
+            sortedCandidates.forEach((name, index) => {
+                const div = document.createElement('div');
+                const isWinner = index < winnerCount;
+                const isAlternate = index >= winnerCount && index < winnerCount + alternateCount;
+                
+                let bgClass, textClass, statusIcon;
+                if (isWinner) {
+                    bgClass = 'bg-green-50 border border-green-200';
+                    textClass = 'text-green-800';
+                    statusIcon = '✅ 當選';
+                } else if (isAlternate) {
+                    bgClass = 'bg-orange-50 border border-orange-200';
+                    textClass = 'text-orange-800';
+                    statusIcon = '🔄 候補';
+                } else {
+                    bgClass = 'bg-gray-50';
+                    textClass = 'text-gray-700';
+                    statusIcon = '';
+                }
+                
+                div.className = `flex justify-between items-center p-3 rounded-lg ${bgClass}`;
+                div.innerHTML = `
+                    <span class="font-medium ${textClass}">
+                        第 ${index + 1} 名：${name} ${statusIcon}
+                    </span>
+                    <span class="font-bold ${isWinner ? 'text-green-700' : isAlternate ? 'text-orange-700' : 'text-gray-600'}">
+                        ${votes[name]} 票
+                    </span>
+                `;
+                rankingContainer.appendChild(div);
+            });
+        }
+
+        function resetElection() {
+            candidates = [];
+            votes = {};
+            winnerCount = 3;
+            alternateCount = 2;
+            electionName = '學生會選舉';
+            
+            document.getElementById('electionName').value = '學生會選舉';
+            document.getElementById('winnerCount').value = '3';
+            document.getElementById('alternateCount').value = '2';
+            document.getElementById('candidateInput').value = '';
+            updateCandidateList();
+            updateStartButton();
+            
+            document.getElementById('resultPhase').classList.add('hidden');
+            document.getElementById('setupPhase').classList.remove('hidden');
+            document.getElementById('setupPhase').classList.add('fade-in');
+        }
+
+        // 按 Enter 鍵新增候選人
+        document.getElementById('candidateInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                addCandidate();
+            }
+        });
+    </script>
+<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'993e035f754a4a3c',t:'MTc2MTM1NjUwMy4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
